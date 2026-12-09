@@ -1,0 +1,64 @@
+import { useEffect, useState } from 'react'
+import { Clock3, Flag, Trophy } from 'lucide-react'
+import { ApiError, message, request } from './api'
+import type { Session, HistoryPage, Status } from './api'
+import { clock, winRate } from './puzzle'
+
+const statusText: Record<Status,string> = { won: '已通关', playing: '进行中', stopped: '未通关' }
+
+export function History({ session, expired }: { session: Session; expired: () => void }) {
+  const [scope, setScope] = useState('mine')
+  const [size, setSize] = useState('')
+  const [name, setName] = useState('')
+  const [filter, setFilter] = useState('')
+  const [cursors, setCursors] = useState<number[]>([])
+  const [page, setPage] = useState<HistoryPage | null>(null)
+  const [error, setError] = useState('')
+  const [retry, setRetry] = useState(0)
+  const before = cursors.at(-1)
+  const format = new Intl.DateTimeFormat('zh-CN', { timeZone: session.timezone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+
+  useEffect(() => {
+    const controller = new AbortController()
+    const query = new URLSearchParams()
+    if (size) query.set('size', size)
+    if (before) query.set('before', String(before))
+    if (scope === 'all' && filter) query.set('username', filter)
+    setPage(null); setError('')
+    request<HistoryPage>((scope === 'all' ? '/admin/history?' : '/history?') + query, '', undefined, controller.signal)
+      .then(data => { if (!controller.signal.aborted) setPage(data) })
+      .catch(cause => {
+        if (controller.signal.aborted) return
+        if (cause instanceof ApiError && cause.status === 401) expired()
+        else setError(message(cause))
+      })
+    return () => controller.abort()
+  }, [size, scope, filter, before, retry])
+
+  return <main className="content">
+    <div className="page-title"><h1>历史成绩</h1><p>通关率 = 已通关局数 ÷ 已开始局数。平均耗时按已通关对局计算。</p></div>
+    <div className="filters">
+      {session.user.role === 'admin' && <label>成绩范围<select value={scope} onChange={e => { setScope(e.target.value); setCursors([]) }}>
+        <option value="mine">我的成绩</option><option value="all">所有人的成绩</option></select></label>}
+      <label>棋盘阶数<select value={size} onChange={e => { setSize(e.target.value); setCursors([]) }}>
+        <option value="">全部阶数</option>{[3,4,5].map(n => <option key={n} value={n}>{n} 阶</option>)}</select></label>
+      {scope === 'all' && <form onSubmit={e => { e.preventDefault(); setFilter(name.trim()); setCursors([]) }}>
+        <label>学习账号<input value={name} onChange={e => setName(e.target.value)} placeholder="全部账号" maxLength={64} /></label><button className="secondary">查询</button></form>}
+    </div>
+    {error ? <div role="alert"><p className="error">{error}</p><button className="secondary" onClick={() => setRetry(n => n + 1)}>重新加载</button></div>
+      : !page ? <p role="status">正在读取成绩…</p> : <>
+      <div className="stats"><div><Trophy /><span>历史通关率</span><strong>{winRate(page.stats.won,page.stats.started)}</strong></div>
+        <div><Flag /><span>通关 / 开始局数</span><strong>{page.stats.won} / {page.stats.started}</strong></div>
+        <div><Clock3 /><span>平均通关耗时</span><strong>{page.stats.average_ms === null ? '—' : clock(page.stats.average_ms)}</strong></div></div>
+      <section className="records"><h2>对局记录</h2>
+        {page.items.length === 0 ? <p>还没有符合条件的对局。</p> : <div className="table-scroll"><table><thead><tr>
+          <th>开始时间</th>{scope === 'all' && <th>账号</th>}<th>棋盘</th><th>结果</th><th>耗时</th><th>通关步数</th>
+        </tr></thead><tbody>{page.items.map(g => <tr key={g.id}><td>{format.format(new Date(g.started_at))}</td>
+          {scope === 'all' && <td>{g.username}</td>}<td>{g.size} 阶</td><td><span className={'status ' + g.status}>{statusText[g.status]}</span></td>
+          <td>{g.ended_at ? clock(Date.parse(g.ended_at) - Date.parse(g.started_at)) : '—'}</td><td>{g.steps ?? '—'}</td></tr>)}</tbody></table></div>}
+        {(before || page.next_before) && <div className="paging"><button className="secondary" disabled={!before} onClick={() => setCursors(c => c.slice(0,-1))}>上一页</button>
+          <button className="secondary" disabled={!page.next_before} onClick={() => page.next_before && setCursors(c => [...c,page.next_before!])}>下一页</button></div>}
+      </section>
+    </>}
+  </main>
+}
