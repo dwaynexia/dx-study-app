@@ -7,11 +7,11 @@ export interface Session {
 }
 export interface Game {
   id: number; size: Size; board: number[]; status: Status
-  started_at: string; ended_at: string | null; steps: number | null
+  started_at: string | null; ended_at: string | null; steps: number | null
 }
 export interface HistoryPage {
   stats: { started: number; won: number; average_ms: number | null }
-  items: (Omit<Game, 'board'> & { username: string })[]
+  items: (Omit<Game, 'board' | 'started_at'> & { username: string; started_at: string })[]
   next_before: number | null
 }
 

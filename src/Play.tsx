@@ -10,7 +10,7 @@ function restore(game: Game, store: string): Position {
   if (game.status === 'won') return { game, moves: [], board: ordered(game.size) }
   try {
     const draft = JSON.parse(localStorage.getItem(store) || 'null')
-    if (draft?.id === game.id && Array.isArray(draft.moves)) {
+    if (game.started_at && draft?.id === game.id && Array.isArray(draft.moves)) {
       const board = replay(game.board, game.size, draft.moves)
       if (board) return { game, moves: draft.moves, board }
     }
@@ -21,12 +21,12 @@ function restore(game: Game, store: string): Position {
 function Elapsed({ game }: { game: Game | undefined }) {
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
-    if (game?.status !== 'playing') return
+    if (game?.status !== 'playing' || !game.started_at) return
     setNow(Date.now())
     const timer = window.setInterval(() => setNow(Date.now()), 500)
     return () => clearInterval(timer)
-  }, [game?.id, game?.status])
-  return <>{game ? clock((game.ended_at ? Date.parse(game.ended_at) : now) - Date.parse(game.started_at)) : '0:00'}</>
+  }, [game?.id, game?.status, game?.started_at])
+  return <>{game?.started_at ? clock((game.ended_at ? Date.parse(game.ended_at) : now) - Date.parse(game.started_at)) : '0:00'}</>
 }
 
 export function Play({ session, expired, history }: { session: Session; expired: () => void; history: () => void }) {
@@ -38,6 +38,8 @@ export function Play({ session, expired, history }: { session: Session; expired:
   const [confirm, setConfirm] = useState(false)
   const [reload, setReload] = useState(0)
   const pendingStart = useRef<{ key: string; size: Size; previous: number } | null>(null)
+  const firstMoveRequest = useRef<Promise<boolean> | null>(null)
+  const boardRef = useRef<HTMLDivElement>(null)
   const lock = useRef(false)
   const store = 'dx-study:puzzle:' + session.user.id
   const game = pos?.game
@@ -48,9 +50,9 @@ export function Play({ session, expired, history }: { session: Session; expired:
   const displayed = pos?.board ?? ordered(size)
   const steps = game?.steps ?? pos?.moves.length ?? 0
 
-  function failure(cause: unknown) {
+  function failure(cause: unknown, syncBoard = false) {
     if (cause instanceof ApiError && cause.status === 401) { expired(); return }
-    if (cause instanceof ApiError && cause.status === 409) {
+    if (syncBoard || (cause instanceof ApiError && cause.status === 409)) {
       pendingStart.current = null
       setReady(false); setReload(n => n + 1)
     }
@@ -62,7 +64,10 @@ export function Play({ session, expired, history }: { session: Session; expired:
     request<Game | null>('/games/current', '', undefined, controller.signal).then(g => {
       if (controller.signal.aborted) return
       setPos(g ? restore(g, store) : null)
-      if (g) setSize(g.size)
+      if (g) {
+        setSize(g.size)
+        if (document.activeElement === document.body) boardRef.current?.focus({ preventScroll: true })
+      }
       setReady(true)
     }).catch(cause => { if (!controller.signal.aborted) failure(cause) })
     return () => controller.abort()
@@ -73,6 +78,7 @@ export function Play({ session, expired, history }: { session: Session; expired:
     lock.current = true; setBusy(true); setConfirm(false); setError('')
     const previous = playing ? game.id : 0
     try {
+      if (firstMoveRequest.current && !await firstMoveRequest.current) return
       let ticket = pendingStart.current
       if (!ticket || ticket.previous !== previous || ticket.size !== size) {
         ticket = { key: crypto.randomUUID(), size, previous }
@@ -82,6 +88,7 @@ export function Play({ session, expired, history }: { session: Session; expired:
       pendingStart.current = null
       if (g.status === 'stopped') { setReady(false); setReload(n => n + 1); return }
       setPos(restore(g, store)); setSize(g.size)
+      boardRef.current?.focus({ preventScroll: true })
     } catch (cause) { failure(cause) }
     finally { lock.current = false; setBusy(false) }
   }
@@ -90,10 +97,22 @@ export function Play({ session, expired, history }: { session: Session; expired:
     if (lock.current) return
     lock.current = true; setBusy(true); setError('')
     try {
+      if (firstMoveRequest.current && !await firstMoveRequest.current) return
       const g = await request<Game>(`/games/${position.game.id}/finish`, session.csrf_token, { moves: position.moves })
       setPos({ ...position, game: g })
     } catch (cause) { failure(cause) }
     finally { lock.current = false; setBusy(false) }
+  }
+
+  async function recordFirstMove(id: number, tile: number) {
+    try {
+      const g = await request<Game>(`/games/${id}/first-move`, session.csrf_token, { tile })
+      setPos(current => current?.game.id === id ? { ...current, game: g } : current)
+      return true
+    } catch (cause) {
+      failure(cause, true)
+      return false
+    } finally { firstMoveRequest.current = null }
   }
 
   function move(tile: number) {
@@ -102,6 +121,10 @@ export function Play({ session, expired, history }: { session: Session; expired:
     if (!board) return
     const moves = [...pos.moves, tile]
     const next = { game, moves, board }
+    if (!game.started_at) {
+      next.game = { ...game, started_at: new Date().toISOString() }
+      firstMoveRequest.current = recordFirstMove(game.id, tile)
+    }
     try { localStorage.setItem(store, JSON.stringify({ id: game.id, moves })) } catch { /* Play still works this visit. */ }
     setPos(next)
     if (isSolved(board)) void finish(next)
@@ -118,8 +141,8 @@ export function Play({ session, expired, history }: { session: Session; expired:
     <div className="page-title"><h1>数字华容道</h1><p>点击空格旁边的数字，按从小到大排好，最后一格留空。</p></div>
     <div className={'play-layout' + (!game ? ' before-start' : '')}>
       <section className="board-card" aria-label="游戏棋盘">
-        <header><span><Grid3X3 size={17} /> {boardSize} × {boardSize}</span><span>{playing ? '挑战中' : showResult ? '已通关' : '目标排列'}</span></header>
-        <div className={'board size-' + boardSize} aria-label="点击数字，也可聚焦棋盘后使用方向键" tabIndex={0} onKeyDown={keyboard}>
+        <header><span><Grid3X3 size={17} /> {boardSize} × {boardSize}</span><span>{playing ? (game.started_at ? '挑战中' : '首次移动后计时') : showResult ? '已通关' : '目标排列'}</span></header>
+        <div ref={boardRef} className={'board size-' + boardSize} aria-label="点击数字，也可聚焦棋盘后使用方向键" tabIndex={0} onKeyDown={keyboard}>
           {displayed.map((tile, i) => tile
             ? <button key={tile} className={'tile' + (tile === i + 1 ? ' placed' : '')} aria-label={`移动数字 ${tile}`}
                 disabled={!playing || solvedLocal || busy || !ready || confirm} onClick={() => move(tile)}>{tile}</button>
@@ -140,7 +163,7 @@ export function Play({ session, expired, history }: { session: Session; expired:
           : confirm ? <div className="restart"><p>开始新局后，这一局会记为未通关。</p>
               <button className="primary" onClick={() => void start()}>开始新局</button><button className="secondary" onClick={() => setConfirm(false)}>继续本局</button></div>
           : playing && solvedLocal ? <button className="primary" disabled={busy} onClick={() => pos && void finish(pos)}><Check size={17} />{busy ? '正在保存成绩…' : '保存通关成绩'}</button>
-          : <button className="primary" disabled={busy} onClick={() => playing ? setConfirm(true) : void start()}>
+          : <button className="primary" disabled={busy} onClick={() => playing && game.started_at ? setConfirm(true) : void start()}>
               {playing ? <RotateCcw size={17} /> : <PlayIcon size={17} />}{busy ? '正在开始…' : playing ? `重开 ${size} 阶挑战` : `开始 ${size} 阶挑战`}</button>}
         <button className="view-history" onClick={history} disabled={busy}>查看历史成绩 <ArrowRight size={16} /></button>
       </section>
