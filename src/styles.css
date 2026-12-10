@@ -19,9 +19,8 @@ input, select { background: var(--paper); color: var(--ink); padding: 11px 13px;
 .secondary:hover:not(:disabled) { background: #f5f4ff; }
 .primary:disabled, .secondary:disabled { opacity: .55; }
 .brand, .brand-icon, .account, nav, .top-inner { display: flex; align-items: center; }
-.brand { gap: 10px; color: var(--ink); font-weight: 500; font-size: 22px; letter-spacing: -.045em; }
+.brand { gap: 10px; color: var(--ink); font-weight: 700; font-size: 22px; white-space: nowrap; }
 .brand-icon { background: var(--accent); color: white; border-radius: 11px; width: 39px; height: 39px; justify-content: center; }
-.brand strong { font-weight: 780; }
 .splash { min-height: 80vh; display: grid; align-content: center; justify-items: center; gap: 18px; }
 .login-layout { min-height: 100dvh; display: grid; grid-template-columns: 1.06fr 1fr; background: white; }
 .login-art { padding: clamp(32px,5vw,90px); background-color: #e8e6fa; background-image: radial-gradient(#c9c5e5 1px, transparent 1px); background-size: 18px 18px;

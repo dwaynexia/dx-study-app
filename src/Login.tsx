@@ -5,7 +5,7 @@ import { message, request } from './api'
 import type { Session } from './api'
 
 export function Brand() {
-  return <div className="brand"><span className="brand-icon"><Blocks size={23} /></span><span>Dx <strong>Study</strong></span></div>
+  return <div className="brand"><span className="brand-icon"><Blocks size={23} /></span><span>Dx Study</span></div>
 }
 
 export function Login({ onLogin }: { onLogin: (session: Session) => void }) {
