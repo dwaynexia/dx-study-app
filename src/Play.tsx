@@ -1,24 +1,17 @@
-import { useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import { ArrowRight, Check, Clock3, Footprints, Grid3X3, Sparkles, Play as PlayIcon, RotateCcw, Trophy } from 'lucide-react'
 import { ApiError, message, request } from './api'
 import type { Game, Session, Size } from './api'
-import { clock, isSolved, ordered, placedCount, replay, slide } from './puzzle'
+import { clock, isSolved, ordered, placedCount, slide } from './puzzle'
+import { createMoveLog } from './moveLog'
 
-type Position = { game: Game; moves: number[]; board: number[] }
+type Position = { game: Game; steps: number; board: number[] }
 
-function restore(game: Game, store: string): Position {
-  if (game.status === 'won') return { game, moves: [], board: ordered(game.size) }
-  try {
-    const draft = JSON.parse(localStorage.getItem(store) || 'null')
-    if (game.started_at && draft?.id === game.id && Array.isArray(draft.moves)) {
-      const board = replay(game.board, game.size, draft.moves)
-      if (board) return { game, moves: draft.moves, board }
-    }
-  } catch { /* Storage can be unavailable in private browsing. */ }
-  return { game, moves: [], board: game.board }
-}
+const NumberTile = memo(function NumberTile({ tile, placed, disabled }: { tile: number; placed: boolean; disabled: boolean }) {
+  return <button className={'tile' + (placed ? ' placed' : '')} value={tile} aria-label={`移动数字 ${tile}`} disabled={disabled}>{tile}</button>
+})
 
-function Elapsed({ game }: { game: Game | undefined }) {
+const Elapsed = memo(function Elapsed({ game }: { game: Game | undefined }) {
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
     if (game?.status !== 'playing' || !game.started_at) return
@@ -27,7 +20,7 @@ function Elapsed({ game }: { game: Game | undefined }) {
     return () => clearInterval(timer)
   }, [game?.id, game?.status, game?.started_at])
   return <>{game?.started_at ? clock((game.ended_at ? Date.parse(game.ended_at) : now) - Date.parse(game.started_at)) : '0:00'}</>
-}
+})
 
 function readBest(key: string) {
   try {
@@ -37,7 +30,7 @@ function readBest(key: string) {
 }
 
 // 仅记录本浏览器中由服务器确认的个人成绩，按账号和棋盘阶数隔离。
-function PersonalBest({ store, game, size }: { store: string; game?: Game; size: Size }) {
+const PersonalBest = memo(function PersonalBest({ store, game, size }: { store: string; game?: Game; size: Size }) {
   const key = store + ':best:' + size
   const [best, setBest] = useState(() => readBest(key))
   useEffect(() => {
@@ -50,7 +43,7 @@ function PersonalBest({ store, game, size }: { store: string; game?: Game; size:
     try { localStorage.setItem(key, String(elapsed)) } catch { /* 本次仍显示成绩 */ }
   }, [key, size, game])
   return <div className="best"><Trophy size={17} />{size} 阶本机最佳 <strong>{best === null ? '—' : clock(best)}</strong></div>
-}
+})
 
 export function Play({ session, expired, history }: { session: Session; expired: () => void; history: () => void }) {
   const [pos, setPos] = useState<Position | null>(null)
@@ -65,13 +58,14 @@ export function Play({ session, expired, history }: { session: Session; expired:
   const boardRef = useRef<HTMLDivElement>(null)
   const lock = useRef(false)
   const store = 'dx-study:puzzle:' + session.user.id
+  const [log] = useState(() => createMoveLog(store))
   const game = pos?.game
   const playing = game?.status === 'playing'
   const solvedLocal = !!pos && isSolved(pos.board)
   const boardSize = game?.size ?? size
   const showResult = game?.status === 'won'
   const displayed = pos?.board ?? ordered(size)
-  const steps = game?.steps ?? pos?.moves.length ?? 0
+  const steps = game?.steps ?? pos?.steps ?? 0
 
   function failure(cause: unknown, syncBoard = false) {
     if (cause instanceof ApiError && cause.status === 401) { expired(); return }
@@ -83,10 +77,21 @@ export function Play({ session, expired, history }: { session: Session; expired:
   }
 
   useEffect(() => {
+    const saveHidden = () => { if (document.hidden) log.flush() }
+    window.addEventListener('pagehide', log.flush)
+    document.addEventListener('visibilitychange', saveHidden)
+    return () => {
+      window.removeEventListener('pagehide', log.flush)
+      document.removeEventListener('visibilitychange', saveHidden)
+      log.flush()
+    }
+  }, [log])
+
+  useEffect(() => {
     const controller = new AbortController()
     request<Game | null>('/games/current', '', undefined, controller.signal).then(g => {
       if (controller.signal.aborted) return
-      setPos(g ? restore(g, store) : null)
+      setPos(g ? log.restore(g) : null)
       if (g) {
         setSize(g.size)
         if (document.activeElement === document.body) boardRef.current?.focus({ preventScroll: true })
@@ -94,7 +99,7 @@ export function Play({ session, expired, history }: { session: Session; expired:
       setReady(true)
     }).catch(cause => { if (!controller.signal.aborted) failure(cause) })
     return () => controller.abort()
-  }, [store, reload])
+  }, [log, reload])
 
   async function start() {
     if (lock.current || !ready) return
@@ -110,7 +115,7 @@ export function Play({ session, expired, history }: { session: Session; expired:
       const g = await request<Game>('/games', session.csrf_token, { size, previous_id: previous, start_key: ticket.key })
       pendingStart.current = null
       if (g.status === 'stopped') { setReady(false); setReload(n => n + 1); return }
-      setPos(restore(g, store)); setSize(g.size)
+      setPos(log.restore(g)); setSize(g.size)
       boardRef.current?.focus({ preventScroll: true })
     } catch (cause) { failure(cause) }
     finally { lock.current = false; setBusy(false) }
@@ -121,7 +126,7 @@ export function Play({ session, expired, history }: { session: Session; expired:
     lock.current = true; setBusy(true); setError('')
     try {
       if (firstMoveRequest.current && !await firstMoveRequest.current) return
-      const g = await request<Game>(`/games/${position.game.id}/finish`, session.csrf_token, { moves: position.moves })
+      const g = await request<Game>(`/games/${position.game.id}/finish`, session.csrf_token, { moves: log.moves })
       setPos({ ...position, game: g })
     } catch (cause) { failure(cause) }
     finally { lock.current = false; setBusy(false) }
@@ -142,15 +147,14 @@ export function Play({ session, expired, history }: { session: Session; expired:
     if (!pos || !playing || solvedLocal || !ready || lock.current || confirm) return
     const board = slide(pos.board, game.size, tile)
     if (!board) return
-    const moves = [...pos.moves, tile]
-    const next = { game, moves, board }
+    const solved = isSolved(board)
+    const next = { game, steps: log.append(tile, solved), board }
     if (!game.started_at) {
       next.game = { ...game, started_at: new Date().toISOString() }
       firstMoveRequest.current = recordFirstMove(game.id, tile)
     }
-    try { localStorage.setItem(store, JSON.stringify({ id: game.id, moves })) } catch { /* Play still works this visit. */ }
     setPos(next)
-    if (isSolved(board)) void finish(next)
+    if (solved) void finish(next)
   }
 
   function keyboard(event: React.KeyboardEvent) {
@@ -169,10 +173,10 @@ export function Play({ session, expired, history }: { session: Session; expired:
         <header><span><Grid3X3 size={16} />{boardSize} × {boardSize}</span>
           <span>{playing ? (game.started_at ? '挑战中' : '第一步开始计时') : showResult ? '已通关' : '目标排列'}</span>
         </header>
-        <div ref={boardRef} className={'board size-' + boardSize} aria-label="点击数字，也可聚焦棋盘后使用方向键" tabIndex={0} onKeyDown={keyboard}>
+        <div ref={boardRef} className={'board size-' + boardSize} aria-label="点击数字，也可聚焦棋盘后使用方向键" tabIndex={0} onKeyDown={keyboard}
+          onClick={e => { if (e.target instanceof HTMLButtonElement) move(Number(e.target.value)) }}>
           {displayed.map((tile, i) => tile
-            ? <button key={tile} className={'tile' + (tile === i + 1 ? ' placed' : '')} aria-label={`移动数字 ${tile}`}
-                disabled={!playing || solvedLocal || busy || !ready || confirm} onClick={() => move(tile)}>{tile}</button>
+            ? <NumberTile key={tile} tile={tile} placed={tile === i + 1} disabled={!playing || solvedLocal || busy || !ready || confirm} />
             : <span className="blank" aria-label="空格" key={0} />)}
         </div>
         {game && <div className="progress">

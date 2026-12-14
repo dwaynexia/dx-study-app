@@ -10,7 +10,7 @@ export interface Game {
   started_at: string | null; ended_at: string | null; steps: number | null
 }
 export interface HistoryPage {
-  stats: { started: number; won: number; average_ms: number | null }
+  stats: { started: number; won: number; average_ms: number | null } | null
   items: (Omit<Game, 'board' | 'started_at'> & { username: string; started_at: string })[]
   next_before: number | null
 }
