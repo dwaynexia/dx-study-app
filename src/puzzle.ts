@@ -37,3 +37,7 @@ export function clock(ms: number) {
 export function winRate(won: number, started: number) {
   return started > 0 ? `${Number((100 * won / started).toFixed(1))}%` : '—'
 }
+
+export function placedCount(board: number[]) {
+  return board.reduce((total, tile, index) => total + Number(tile === index + 1), 0)
+}

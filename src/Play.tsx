@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowRight, Check, Clock3, Footprints, Grid3X3, Play as PlayIcon, RotateCcw, Trophy } from 'lucide-react'
+import { ArrowRight, Check, Clock3, Footprints, Grid3X3, Sparkles, Play as PlayIcon, RotateCcw, Trophy } from 'lucide-react'
 import { ApiError, message, request } from './api'
 import type { Game, Session, Size } from './api'
-import { clock, isSolved, ordered, replay, slide } from './puzzle'
+import { clock, isSolved, ordered, placedCount, replay, slide } from './puzzle'
 
 type Position = { game: Game; moves: number[]; board: number[] }
 
@@ -27,6 +27,29 @@ function Elapsed({ game }: { game: Game | undefined }) {
     return () => clearInterval(timer)
   }, [game?.id, game?.status, game?.started_at])
   return <>{game?.started_at ? clock((game.ended_at ? Date.parse(game.ended_at) : now) - Date.parse(game.started_at)) : '0:00'}</>
+}
+
+function readBest(key: string) {
+  try {
+    const value = Number(localStorage.getItem(key))
+    return Number.isFinite(value) && value > 0 ? value : null
+  } catch { return null }
+}
+
+// 仅记录本浏览器中由服务器确认的个人成绩，按账号和棋盘阶数隔离。
+function PersonalBest({ store, game, size }: { store: string; game?: Game; size: Size }) {
+  const key = store + ':best:' + size
+  const [best, setBest] = useState(() => readBest(key))
+  useEffect(() => {
+    if (game?.status !== 'won' || !game.started_at || !game.ended_at || game.size !== size) return
+    const elapsed = Date.parse(game.ended_at) - Date.parse(game.started_at)
+    if (!(elapsed > 0)) return
+    const previous = readBest(key)
+    setBest(value => Math.min(value ?? elapsed, previous ?? elapsed, elapsed))
+    if (previous !== null && previous <= elapsed) return
+    try { localStorage.setItem(key, String(elapsed)) } catch { /* 本次仍显示成绩 */ }
+  }, [key, size, game])
+  return <div className="best"><Trophy size={17} />{size} 阶本机最佳 <strong>{best === null ? '—' : clock(best)}</strong></div>
 }
 
 export function Play({ session, expired, history }: { session: Session; expired: () => void; history: () => void }) {
@@ -137,34 +160,48 @@ export function Play({ session, expired, history }: { session: Session; expired:
     move(displayed[displayed.indexOf(0) + delta[event.key]])
   }
 
-  return <main className="content">
-    <div className="page-title"><h1>数字华容道</h1><p>点击空格旁边的数字，按从小到大排好，最后一格留空。</p></div>
-    <div className={'play-layout' + (!game ? ' before-start' : '')}>
+  const bestSize = playing || showResult ? boardSize : size
+  const count = placedCount(displayed)
+  const total = displayed.length - 1
+  return <main className="content playground">
+    <div className="play-layout">
       <section className="board-card" aria-label="游戏棋盘">
-        <header><span><Grid3X3 size={17} /> {boardSize} × {boardSize}</span><span>{playing ? (game.started_at ? '挑战中' : '首次移动后计时') : showResult ? '已通关' : '目标排列'}</span></header>
+        <header><span><Grid3X3 size={16} />{boardSize} × {boardSize}</span>
+          <span>{playing ? (game.started_at ? '挑战中' : '第一步开始计时') : showResult ? '已通关' : '目标排列'}</span>
+        </header>
         <div ref={boardRef} className={'board size-' + boardSize} aria-label="点击数字，也可聚焦棋盘后使用方向键" tabIndex={0} onKeyDown={keyboard}>
           {displayed.map((tile, i) => tile
             ? <button key={tile} className={'tile' + (tile === i + 1 ? ' placed' : '')} aria-label={`移动数字 ${tile}`}
                 disabled={!playing || solvedLocal || busy || !ready || confirm} onClick={() => move(tile)}>{tile}</button>
             : <span className="blank" aria-label="空格" key={0} />)}
         </div>
+        {game && <div className="progress">
+          <progress aria-label="数字归位进度" value={count} max={total} />
+          <span>已归位 <b>{count}</b> / {total}</span>
+        </div>}
       </section>
       <section className="controls">
-        <h2>挑战设置</h2>
-        <fieldset disabled={busy || confirm || !ready}><legend>棋盘阶数</legend>
+        <div className="game-title">
+          <h1>数字华容道 <Sparkles aria-hidden="true" /></h1>
+          <p>移动空格旁的数字，从小到大排好，右下角留空。</p>
+        </div>
+        <fieldset disabled={busy || confirm || !ready}><legend>{game ? '下一局阶数' : '棋盘阶数'}</legend>
           <div className="levels">{([3, 4, 5] as const).map(n => <button type="button" key={n} className={size === n ? 'chosen' : ''}
             aria-pressed={size === n} onClick={() => setSize(n)}>{n} 阶</button>)}</div>
         </fieldset>
-        {game && <div className="meters"><div><Clock3 size={16} />本局耗时<strong><Elapsed game={game} /></strong></div>
-          <div><Footprints size={16} />移动步数<strong>{steps}</strong></div></div>}
-        {showResult && <div className="result" role="status"><Trophy size={21} /><span><b>通关成功！</b><small>本局成绩已保存</small></span></div>}
+        <div className="meters">
+          <div><Clock3 size={16} />本局用时<strong><Elapsed game={game} /></strong></div>
+          <div><Footprints size={16} />移动步数<strong>{steps}</strong></div>
+        </div>
+        <PersonalBest key={bestSize} store={store} game={game} size={bestSize} />
+        {showResult && <div className="result" role="status"><Trophy size={21} /><span><b>通关成功！</b><small>{boardSize} 阶 · {steps} 步，成绩已保存</small></span></div>}
         {error && <p className="error" role="alert">{error}</p>}
         {!ready ? <button className="secondary" disabled={!error} onClick={() => { setError(''); setReload(n => n + 1) }}>{error ? '重新加载棋盘' : '正在加载…'}</button>
           : confirm ? <div className="restart"><p>开始新局后，这一局会记为未通关。</p>
               <button className="primary" onClick={() => void start()}>开始新局</button><button className="secondary" onClick={() => setConfirm(false)}>继续本局</button></div>
           : playing && solvedLocal ? <button className="primary" disabled={busy} onClick={() => pos && void finish(pos)}><Check size={17} />{busy ? '正在保存成绩…' : '保存通关成绩'}</button>
           : <button className="primary" disabled={busy} onClick={() => playing && game.started_at ? setConfirm(true) : void start()}>
-              {playing ? <RotateCcw size={17} /> : <PlayIcon size={17} />}{busy ? '正在开始…' : playing ? `重开 ${size} 阶挑战` : `开始 ${size} 阶挑战`}</button>}
+              {playing ? <RotateCcw size={17} /> : <PlayIcon size={17} />}{busy ? '正在开始…' : playing && boardSize === size ? `重开 ${size} 阶挑战` : `开始 ${size} 阶挑战`}</button>}
         <button className="view-history" onClick={history} disabled={busy}>查看历史成绩 <ArrowRight size={16} /></button>
       </section>
     </div>
