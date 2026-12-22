@@ -1,4 +1,9 @@
-export type Size = 3 | 4 | 5
+export const games = {
+  puzzle: { title: '数字华容道', sizes: [3, 4, 5], prefix: '' },
+  sudoku: { title: '数独', sizes: [4, 6, 9], prefix: '/sudoku' },
+} as const
+export type GameKind = keyof typeof games
+export type Size = (typeof games)[GameKind]['sizes'][number]
 export type Status = 'playing' | 'won' | 'stopped'
 export interface Session {
   user: { id: number; username: string; role: 'viewer' | 'admin' }

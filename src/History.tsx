@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Clock3, Flag, Trophy } from 'lucide-react'
-import { ApiError, message, request } from './api'
-import type { Session, HistoryPage, Status } from './api'
+import { ApiError, games, message, request } from './api'
+import type { GameKind, Session, HistoryPage, Status } from './api'
 import { clock, winRate } from './puzzle'
 
 const statusText: Record<Status,string> = { won: '已通关', playing: '进行中', stopped: '未通关' }
 
-export function History({ session, expired }: { session: Session; expired: () => void }) {
+export function History({ initialKind, session, expired }: { initialKind: GameKind; session: Session; expired: () => void }) {
+  const [kind, setKind] = useState(initialKind)
   const [scope, setScope] = useState('mine')
   const [size, setSize] = useState('')
   const [name, setName] = useState('')
@@ -29,7 +30,8 @@ export function History({ session, expired }: { session: Session; expired: () =>
     if (before) query.set('before', String(before))
     if (scope === 'all' && filter) query.set('username', filter)
     setPage(null); setError('')
-    request<HistoryPage>((scope === 'all' ? '/admin/history?' : '/history?') + query, '', undefined, controller.signal)
+    const path = games[kind].prefix + (scope === 'all' ? '/admin/history?' : '/history?')
+    request<HistoryPage>(path + query, '', undefined, controller.signal)
       .then(data => {
         if (controller.signal.aborted) return
         if (summary) setStats(data.stats)
@@ -41,7 +43,7 @@ export function History({ session, expired }: { session: Session; expired: () =>
         else setError(message(cause))
       })
     return () => controller.abort()
-  }, [size, scope, filter, before, summary, retry, expired])
+  }, [kind, size, scope, filter, before, summary, retry, expired])
 
   function resetPages() {
     setCursors(null)
@@ -53,10 +55,12 @@ export function History({ session, expired }: { session: Session; expired: () =>
   return <main className="content">
     <div className="page-title"><h1>历史成绩</h1><p>通关率 = 已通关局数 ÷ 已开始局数。平均耗时按已通关对局计算。</p></div>
     <div className="filters">
+      <label>游戏<select value={kind} onChange={e => { setKind(e.target.value as GameKind); setSize(''); resetPages() }}>
+        <option value="puzzle">数字华容道</option><option value="sudoku">数独</option></select></label>
       {session.user.role === 'admin' && <label>成绩范围<select value={scope} onChange={e => { setScope(e.target.value); resetPages() }}>
         <option value="mine">我的成绩</option><option value="all">所有人的成绩</option></select></label>}
       <label>棋盘阶数<select value={size} onChange={e => { setSize(e.target.value); resetPages() }}>
-        <option value="">全部阶数</option>{[3,4,5].map(n => <option key={n} value={n}>{n} 阶</option>)}</select></label>
+        <option value="">全部阶数</option>{games[kind].sizes.map(n => <option key={n} value={n}>{n} 阶</option>)}</select></label>
       {scope === 'all' && <form onSubmit={e => { e.preventDefault(); setFilter(name.trim()); resetPages() }}>
         <label>学习账号<input value={name} onChange={e => setName(e.target.value)} placeholder="全部账号" maxLength={64} /></label><button className="secondary">查询</button></form>}
     </div>

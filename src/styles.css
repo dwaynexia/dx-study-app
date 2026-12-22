@@ -84,6 +84,42 @@ nav [aria-current=page] { color: var(--accent); background: #f0eefc; }
 .tile:active:not(:disabled) { transform: translateY(2px); box-shadow: inset 0 -2px #392f735c; }
 .tile:focus-visible { outline-offset: -4px; }
 .blank { background: #30265d; box-shadow: inset 0 3px 6px #211a4c80; }
+.sudoku-play { padding-block: 24px; }
+.sudoku-play .progress { margin-top: 8px; }
+.sudoku { container-type: inline-size; scroll-margin-top: 46px; touch-action: manipulation; -webkit-user-select: none; user-select: none; }
+.sudoku-grid { aspect-ratio: 1; display: grid; grid-auto-rows: 1fr; overflow: hidden; border-radius: 16px;
+  border: 4px solid #413477; box-shadow: 0 4px #2b2259, 0 14px 24px -13px #33236845;
+  background: #413477; font-family: ui-rounded,system-ui,sans-serif; line-height: 1; }
+.sudoku-cell { display: flex; min-width: 0; min-height: 0; }
+.sudoku-cell.box-left { border-left: 2px solid #514786; }
+.sudoku-cell.box-top { border-top: 2px solid #514786; }
+.sudoku-cell button { padding: 0 0 .07em; width: 100%; border: 0; border-radius: 0; color: #352e62;
+  background: white; font-weight: 700; box-shadow: inset 0 0 0 .5px #c7c2e2; opacity: 1; }
+.sudoku-cell .entry { color: var(--accent); font-weight: 540; }
+.sudoku-cell .related { background: #f1efff; }
+.sudoku-cell .same { background: #ddd7ff; }
+.sudoku-cell .chosen { background: #ffedbe; box-shadow: inset 0 0 0 2px #d89214; }
+.sudoku-cell .conflict { background: #ffe5e6; color: #b62339; text-decoration: underline; text-underline-offset: .1em; }
+.sudoku-cell button:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+.sudoku-help { font-size: 14px; color: var(--muted); margin: 16px 0 10px; text-align: center; }
+.sudoku-help.hint { color: var(--accent); font-weight: 600; }
+.sudoku-help.warning { color: #a01e32; }
+.digit-pad, .sudoku-tools { display: flex; gap: clamp(4px,1.4cqw,7px); }
+.digit-pad button, .sudoku-tools button { flex: 1; padding: 0; color: var(--accent); font-weight: 700; min-height: 46px;
+  font-size: clamp(18px,5cqw,24px); background: #fff; border: 1px solid #d9d2fa; box-shadow: 0 3px #d9d2fa; }
+.sudoku-tools { margin-top: 9px; }
+.sudoku-tools button { display: flex; align-items: center; justify-content: center; gap: 7px; min-height: 40px;
+  background: transparent; box-shadow: none; border: 0; font-size: 14px; font-weight: 600; }
+.sudoku-tools svg { width: 17px; height: 17px; }
+.sudoku button:disabled:not(.given, .entry) { opacity: .45; }
+.digit-pad button:active:not(:disabled) { transform: translateY(2px); box-shadow: 0 1px #d9d2fa; }
+@media (hover: hover) {
+  .sudoku-cell button:hover:not(:disabled, .chosen, .conflict) { background: #e6e1ff; }
+  .digit-pad button:hover:not(:disabled), .sudoku-tools button:hover:not(:disabled) { background: #ede9ff; }
+}
+@media (min-width: 741px) {
+  .sudoku-play .board-card:has(.digit-pad) { max-width: clamp(370px,calc(100svh - 320px),480px); }
+}
 .progress { margin: 22px 4px 0; white-space: nowrap; font-size: 13px; }
 .progress b { color: var(--accent); }
 progress { flex: 1; min-width: 0; height: 7px; appearance: none; border: none; border-radius: 8px; overflow: hidden; background: #e3def6; }
@@ -155,7 +191,10 @@ th { color: var(--muted); font-weight: 550; }
   .game-title p { font-size: 13px; margin-top: 4px; }
   .top-inner { gap: 8px; flex-wrap: wrap; padding: 10px 16px; }
   .top-inner nav { order: 3; width: 100%; }
-  nav button { font-size: 14px; padding: 7px 12px; }
+  nav button { font-size: 14px; padding: 7px clamp(6px,2.4vw,12px); gap: 5px; white-space: nowrap; }
+  .sudoku-play .play-layout { gap: 12px; }
+  .sudoku-play .board-card header { margin-bottom: 8px; }
+  .sudoku-help { font-size: 13px; }
   .progress { margin-top: 16px; }
   fieldset, .meters, .best, .result, .view-history { margin-block: 0; }
   .meters { grid-row: 3; }
@@ -171,4 +210,8 @@ th { color: var(--muted); font-weight: 550; }
   .stats strong { font-size: 20px; }
   .stats svg { display: none; }
   .stats span { font-size: 12px; }
+}
+@media (max-width: 359px) {
+  .top-inner nav { justify-content: space-between; }
+  nav svg { display: none; }
 }

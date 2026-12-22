@@ -27,7 +27,7 @@ export function Login({ onLogin }: { onLogin: (session: Session) => void }) {
   return <div className="login-layout">
     <section className="login-art">
       <Brand />
-      <div className="art-copy"><h1>数字华容道</h1><p>移动方块，把打乱的数字排回原位。</p></div>
+      <div className="art-copy"><h1>数字小游戏</h1><p>玩华容道，解数独，一步步练习逻辑思考。</p></div>
       <div className="toy-shadow" aria-hidden="true"><div className="toy-board">
         {[1, 2, 3, 4, 5, 6, 7, 0, 8].map(n => <span key={n} className={n === 0 ? 'hole' : n === 8 ? 'gold' : ''}>{n || ''}</span>)}
       </div></div>

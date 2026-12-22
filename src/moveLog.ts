@@ -1,11 +1,12 @@
-import type { Game } from './api'
+import type { Game, GameKind } from './api'
 import { ordered, replay } from './puzzle.ts'
+import { replaySudoku, sudokuSolution } from './sudoku.ts'
 
 const chunkSize = 128
 const saveDelay = 150
 
 // 只改写当前分段。换局复用同一账号的存储槽，按对局 ID 隔离旧段。
-export function createMoveLog(store: string, storage?: Pick<Storage, 'getItem' | 'setItem'>) {
+export function createMoveLog(store: string, storage?: Pick<Storage, 'getItem' | 'setItem'>, kind: GameKind = 'puzzle') {
   let id: number
   let moves: number[] = []
   let chunk = 0
@@ -37,14 +38,17 @@ export function createMoveLog(store: string, storage?: Pick<Storage, 'getItem' |
     id = game.id
     moves = []
     chunk = offset = 0
-    let board = game.status === 'won' ? ordered(game.size) : game.board
+    let board = game.board
+    if (game.status === 'won') board = kind === 'sudoku' ? sudokuSolution(game.board, game.size) : ordered(game.size)
     if (game.status === 'playing' && game.started_at) {
       try {
         const db = storage ?? localStorage
         for (;;) {
           const saved = JSON.parse(db.getItem(key()) || 'null')
           if (saved?.id !== id || !Array.isArray(saved.moves)) break
-          const next = replay(board, game.size, saved.moves)
+          const next = kind === 'sudoku'
+            ? replaySudoku(game.board, board, game.size, saved.moves)
+            : replay(board, game.size, saved.moves)
           if (!next) break
           board = next
           for (const tile of saved.moves) moves.push(tile)
